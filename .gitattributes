@@ -1,0 +1,18 @@
+* text=auto
+
+# The generated pages carry megabytes of embedded base64 and the GeoJSON/JSON
+# files are machine-written. Keeping git's line-ending conversion away from them
+# means regenerating a page produces a real diff or none at all -- never a
+# whole-file diff caused only by CRLF normalisation.
+index.html          -text
+inundation-map.html -text
+*.geojson           -text
+*.json              -text
+
+# Build output, not source: keep it out of language stats and collapse it in
+# diffs.
+index.html             linguist-generated
+inundation-map.html    linguist-generated
+flood_impact_data.json linguist-generated
+aoi_townships.geojson  linguist-generated
+assets/*.png           linguist-generated

@@ -1,0 +1,627 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="auto">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Flood Impact — Phyu · Kyauktaga · Kyaukkyi · Shwegyin</title>
+<style>__LEAFLET_CSS__</style>
+<style>
+/* ───────────────────────────────────────────────────────────────────────────
+   TOKENS
+   Light values on :root; dark values repeated under BOTH the media query and
+   the [data-theme] scope so the toggle wins in either direction. Every colour
+   below is a validated step -- the exposure ramp was run through the palette
+   validator in both modes (one hue, monotone lightness, >=0.06 L gaps, light
+   end clear of the surface) rather than picked by eye.
+   ─────────────────────────────────────────────────────────────────────────── */
+:root {
+  color-scheme: light;
+  --surface-1:#fcfcfb; --plane:#f9f9f7; --raised:#ffffff;
+  --text-1:#0b0b0b; --text-2:#52514e; --muted:#898781;
+  --grid:#e1e0d9; --axis:#c3c2b7; --hair:rgba(11,11,11,.10);
+
+  /* water: one hue, two shades -- flood is the vivid step, standing water deep */
+  --flood:#2a78d6; --water:#0d366b;
+
+  /* exposure: ordinal orange ramp, light(min) -> dark(max) */
+  --sev-minimal:#eba167; --sev-low:#e37c38; --sev-moderate:#d45700;
+  --sev-high:#b33b03;    --sev-severe:#8c2809;
+
+  /* magnitude bars: single-hue blue, emphasis step + recessive step */
+  --bar:#2a78d6; --bar-dim:#9ec5f4;
+  --shadow:0 1px 2px rgba(11,11,11,.05), 0 4px 12px rgba(11,11,11,.05);
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    color-scheme: dark;
+    --surface-1:#1a1a19; --plane:#0d0d0d; --raised:#212120;
+    --text-1:#ffffff; --text-2:#c3c2b7; --muted:#898781;
+    --grid:#2c2c2a; --axis:#383835; --hair:rgba(255,255,255,.10);
+    --flood:#3987e5; --water:#8fa9c4;
+    --sev-minimal:#ad411c; --sev-low:#ce561f; --sev-moderate:#e57431;
+    --sev-high:#f1995d;    --sev-severe:#f9bc8b;
+    --bar:#3987e5; --bar-dim:#1c5cab;
+    --shadow:0 1px 2px rgba(0,0,0,.4), 0 4px 12px rgba(0,0,0,.3);
+  }
+}
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --surface-1:#1a1a19; --plane:#0d0d0d; --raised:#212120;
+  --text-1:#ffffff; --text-2:#c3c2b7; --muted:#898781;
+  --grid:#2c2c2a; --axis:#383835; --hair:rgba(255,255,255,.10);
+  --flood:#3987e5; --water:#8fa9c4;
+  --sev-minimal:#ad411c; --sev-low:#ce561f; --sev-moderate:#e57431;
+  --sev-high:#f1995d;    --sev-severe:#f9bc8b;
+  --bar:#3987e5; --bar-dim:#1c5cab;
+  --shadow:0 1px 2px rgba(0,0,0,.4), 0 4px 12px rgba(0,0,0,.3);
+}
+
+*{box-sizing:border-box}
+html,body{margin:0;padding:0}
+body{
+  background:var(--plane); color:var(--text-1);
+  font:14px/1.5 system-ui,-apple-system,"Segoe UI",sans-serif;
+  -webkit-font-smoothing:antialiased;
+}
+h1,h2,h3{margin:0;font-weight:650;letter-spacing:-.01em}
+a{color:var(--flood)}
+
+/* ── header ─────────────────────────────────────────────────────────────── */
+header{
+  position:sticky; top:0; z-index:900;
+  background:color-mix(in srgb, var(--plane) 88%, transparent);
+  backdrop-filter:blur(10px);
+  border-bottom:1px solid var(--hair);
+  padding:10px 20px; display:flex; align-items:center; gap:16px; flex-wrap:wrap;
+}
+.brand{display:flex; flex-direction:column; gap:1px; margin-right:auto}
+.brand .eyebrow{font-size:10.5px; letter-spacing:.1em; text-transform:uppercase; color:var(--muted)}
+.brand h1{font-size:16px}
+.chip{
+  font-size:11.5px; color:var(--text-2); background:var(--raised);
+  border:1px solid var(--hair); border-radius:999px; padding:4px 10px;
+  white-space:nowrap;
+}
+.btn{
+  font:inherit; font-size:12.5px; color:var(--text-1); background:var(--raised);
+  border:1px solid var(--hair); border-radius:8px; padding:6px 11px;
+  cursor:pointer; text-decoration:none; display:inline-flex; align-items:center; gap:6px;
+}
+.btn:hover{border-color:var(--axis)}
+
+/* ── layout ─────────────────────────────────────────────────────────────── */
+.wrap{padding:16px 20px 40px; max-width:1680px; margin:0 auto}
+.split{display:grid; grid-template-columns:352px minmax(0,1fr); gap:16px; align-items:start}
+@media (max-width:1080px){ .split{grid-template-columns:1fr} }
+
+.card{
+  background:var(--surface-1); border:1px solid var(--hair);
+  border-radius:12px; box-shadow:var(--shadow);
+}
+.card + .card{margin-top:14px}
+.card-h{padding:13px 15px 0}
+.card-h h2{font-size:13px}
+.card-h p{margin:3px 0 0; font-size:11.5px; color:var(--muted); line-height:1.45}
+.card-b{padding:13px 15px 15px}
+
+/* ── hero + KPIs ────────────────────────────────────────────────────────── */
+.hero{padding:16px 15px 14px}
+.hero .label{font-size:11.5px; color:var(--text-2)}
+.hero .fig{
+  font-size:52px; line-height:1.02; font-weight:680; letter-spacing:-.03em;
+  margin:4px 0 2px; display:flex; align-items:baseline; gap:7px;
+}
+.hero .fig span{font-size:19px; font-weight:600; color:var(--text-2)}
+.hero .sub{font-size:11.5px; color:var(--muted)}
+.meter{height:7px; border-radius:4px; background:var(--grid); overflow:hidden; margin-top:11px}
+.meter i{display:block; height:100%; border-radius:4px; background:var(--flood)}
+
+.kpis{display:grid; grid-template-columns:1fr 1fr; gap:1px; background:var(--hair);
+      border-top:1px solid var(--hair)}
+.kpi{background:var(--surface-1); padding:11px 15px}
+.kpi .k{font-size:10.5px; color:var(--muted); text-transform:uppercase; letter-spacing:.06em}
+.kpi .v{font-size:22px; font-weight:660; letter-spacing:-.02em; margin-top:2px}
+.kpi .n{font-size:11px; color:var(--text-2)}
+
+/* ── filters ────────────────────────────────────────────────────────────── */
+.filters{display:flex; flex-direction:column; gap:10px}
+.frow{display:flex; flex-direction:column; gap:5px}
+.frow > label{font-size:10.5px; color:var(--muted); text-transform:uppercase; letter-spacing:.06em}
+.pills{display:flex; flex-wrap:wrap; gap:5px}
+.pill{
+  font:inherit; font-size:12px; cursor:pointer; user-select:none;
+  background:var(--raised); border:1px solid var(--hair); color:var(--text-1);
+  border-radius:999px; padding:4px 10px; display:inline-flex; align-items:center; gap:6px;
+}
+.pill .dot{width:9px; height:9px; border-radius:50%; flex:none}
+.pill .ct{color:var(--muted); font-variant-numeric:tabular-nums}
+.pill[aria-pressed="true"]{border-color:currentColor; box-shadow:inset 0 0 0 1px var(--axis)}
+.pill[aria-pressed="false"]{opacity:.44}
+input[type=search], select{
+  font:inherit; font-size:13px; width:100%; padding:7px 9px; color:var(--text-1);
+  background:var(--raised); border:1px solid var(--hair); border-radius:8px;
+}
+.reset{align-self:flex-start}
+
+/* ── charts ─────────────────────────────────────────────────────────────── */
+.chart{width:100%; display:block; overflow:visible}
+.chart text{font:11.5px system-ui,-apple-system,"Segoe UI",sans-serif; fill:var(--text-2)}
+.chart .cat{fill:var(--text-1)}
+.chart .val{fill:var(--text-1); font-variant-numeric:tabular-nums; font-weight:600}
+.chart .tick{fill:var(--muted); font-size:10.5px}
+.chart .gl{stroke:var(--grid); stroke-width:1}
+.chart .base{stroke:var(--axis); stroke-width:1}
+.chart rect.bar{cursor:default}
+.chart rect.bar:hover{opacity:.82}
+.two{display:grid; grid-template-columns:1fr 1fr; gap:16px}
+@media (max-width:820px){ .two{grid-template-columns:1fr} }
+
+/* ── map ────────────────────────────────────────────────────────────────── */
+#map{height:min(74vh,860px); border-radius:12px; background:var(--surface-1)}
+.leaflet-container{font:inherit; background:var(--surface-1)}
+.legend{
+  display:flex; flex-wrap:wrap; gap:8px 16px; align-items:center;
+  padding:11px 15px; border-top:1px solid var(--hair); font-size:11.5px; color:var(--text-2);
+}
+.legend .item{display:inline-flex; align-items:center; gap:6px}
+.legend .sw{width:12px; height:12px; border-radius:3px; flex:none}
+.legend .sw.dot{border-radius:50%}
+.maptools{display:flex; gap:8px; align-items:center; flex-wrap:wrap; padding:11px 15px 0}
+.maptools label{font-size:12px; color:var(--text-2); display:inline-flex; align-items:center; gap:6px}
+.pop{font:inherit; min-width:190px}
+.pop b{font-size:13px}
+.pop .r{display:flex; justify-content:space-between; gap:14px; margin-top:3px; font-size:12px; color:var(--text-2)}
+.pop .r b{color:var(--text-1); font-variant-numeric:tabular-nums; font-size:12px}
+.pop .sev{display:inline-flex; align-items:center; gap:6px; margin-top:6px; font-size:12px}
+
+/* ── table ──────────────────────────────────────────────────────────────── */
+.tblwrap{max-height:420px; overflow:auto; border-top:1px solid var(--hair)}
+table{border-collapse:collapse; width:100%; font-size:12.5px}
+th,td{padding:7px 12px; text-align:left; border-bottom:1px solid var(--hair); white-space:nowrap}
+th{
+  position:sticky; top:0; background:var(--surface-1); z-index:1; cursor:pointer;
+  font-size:10.5px; text-transform:uppercase; letter-spacing:.06em; color:var(--muted); font-weight:600;
+}
+th[aria-sort]{color:var(--text-1)}
+td.num{text-align:right; font-variant-numeric:tabular-nums}
+tbody tr:hover{background:color-mix(in srgb, var(--flood) 7%, transparent)}
+.sevtag{display:inline-flex; align-items:center; gap:6px}
+.sevtag .dot{width:9px; height:9px; border-radius:50%; flex:none}
+.empty{padding:26px 15px; color:var(--muted); font-size:13px; text-align:center}
+
+footer{padding:6px 20px 30px; max-width:1680px; margin:0 auto; color:var(--muted); font-size:11.5px; line-height:1.6}
+.sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
+</style>
+</head>
+<body>
+
+<header>
+  <div class="brand">
+    <div class="eyebrow">Sentinel-1 rapid flood impact assessment</div>
+    <h1 id="hdr-title">Flood impact on settlements</h1>
+  </div>
+  <span class="chip" id="chip-dates"></span>
+  <span class="chip" id="chip-orbit"></span>
+  <a class="btn" href="inundation-map.html">Inundation map →</a>
+  <button class="btn" id="theme" type="button" aria-label="Switch theme">◐ Theme</button>
+</header>
+
+<div class="wrap">
+  <div class="split">
+
+    <!-- ── LEFT RAIL ────────────────────────────────────────────────── -->
+    <div>
+      <section class="card">
+        <div class="hero">
+          <div class="label">Newly inundated land</div>
+          <div class="fig"><span id="hero-v">–</span><span id="hero-u">km²</span></div>
+          <div class="sub" id="hero-sub"></div>
+          <div class="meter" title="Share of assessed land"><i id="hero-meter"></i></div>
+        </div>
+        <div class="kpis">
+          <div class="kpi"><div class="k">Villages</div><div class="v" id="kpi-vil">–</div><div class="n">in the AOI</div></div>
+          <div class="kpi"><div class="k">Moderate+</div><div class="v" id="kpi-aff">–</div><div class="n" id="kpi-aff-n"></div></div>
+          <div class="kpi"><div class="k">Worst township</div><div class="v" id="kpi-ts" style="font-size:17px">–</div><div class="n" id="kpi-ts-n"></div></div>
+          <div class="kpi"><div class="k">Assessed</div><div class="v" id="kpi-cov">–</div><div class="n">of AOI area</div></div>
+        </div>
+      </section>
+
+      <section class="card">
+        <div class="card-h"><h2>Filters</h2><p>Every figure, chart, marker and row on this page responds.</p></div>
+        <div class="card-b filters">
+          <div class="frow"><label>Township</label><div class="pills" id="f-ts"></div></div>
+          <div class="frow"><label>Exposure class</label><div class="pills" id="f-sev"></div></div>
+          <div class="frow"><label for="f-q">Search village or tract</label>
+            <input id="f-q" type="search" placeholder="e.g. Phyu, Daung Moet" autocomplete="off"></div>
+          <div class="frow"><label for="f-vt">Village tract</label><select id="f-vt"></select></div>
+          <button class="btn reset" id="f-reset" type="button">Reset filters</button>
+          <div style="font-size:11.5px;color:var(--muted)" id="f-count"></div>
+        </div>
+      </section>
+
+      <section class="card">
+        <div class="card-h">
+          <h2>Village exposure</h2>
+          <p>Flooded share of assessed land within 500 m of each settlement point.</p>
+        </div>
+        <div class="card-b"><svg id="ch-sev" class="chart" role="img" aria-label="Villages by exposure class"></svg></div>
+      </section>
+    </div>
+
+    <!-- ── MAP ──────────────────────────────────────────────────────── -->
+    <div>
+      <section class="card">
+        <div class="card-h">
+          <h2>Flood extent and settlement exposure</h2>
+          <p id="map-sub"></p>
+        </div>
+        <div class="maptools">
+          <label><input type="checkbox" id="l-flood" checked> Flood</label>
+          <label><input type="checkbox" id="l-water" checked> Pre-existing water</label>
+          <label><input type="checkbox" id="l-vil" checked> Villages</label>
+          <label style="margin-left:auto">Flood opacity
+            <input type="range" id="l-op" min="20" max="100" value="85" style="width:110px;vertical-align:middle"></label>
+        </div>
+        <div class="card-b" style="padding-top:11px"><div id="map"></div></div>
+        <div class="legend" id="legend"></div>
+      </section>
+    </div>
+  </div>
+
+  <!-- ── TOWNSHIP COMPARISON ─────────────────────────────────────────── -->
+  <div class="two" style="margin-top:16px">
+    <section class="card">
+      <div class="card-h"><h2>Flooded land by township</h2>
+        <p>Square kilometres newly inundated, within the AOI only.</p></div>
+      <div class="card-b"><svg id="ch-km2" class="chart" role="img" aria-label="Flooded area per township"></svg></div>
+    </section>
+    <section class="card">
+      <div class="card-h"><h2>Share of township land</h2>
+        <p>The same flooding as a percentage of each township's assessed area inside the AOI. Two measures, two scales — never one plot.</p></div>
+      <div class="card-b"><svg id="ch-pct" class="chart" role="img" aria-label="Flooded share per township"></svg></div>
+    </section>
+  </div>
+
+  <!-- ── REGISTER ────────────────────────────────────────────────────── -->
+  <section class="card" style="margin-top:16px">
+    <div class="card-h" style="display:flex;align-items:flex-start;gap:12px">
+      <div style="margin-right:auto">
+        <h2>Village register</h2>
+        <p>Every settlement point in the AOI. Click a column to sort; this is also the table view of the chart above.</p>
+      </div>
+      <button class="btn" id="csv" type="button">Download CSV</button>
+    </div>
+    <div class="tblwrap">
+      <table id="tbl">
+        <thead><tr>
+          <th data-k="name">Village</th><th data-k="vt">Village tract</th><th data-k="ts">Township</th>
+          <th data-k="pct_near" class="num">Flooded ≤500 m</th>
+          <th data-k="pct_wide" class="num">Flooded ≤1500 m</th>
+          <th data-k="elev" class="num">Elev (m)</th>
+          <th data-k="sev">Exposure</th>
+        </tr></thead>
+        <tbody id="tbody"></tbody>
+      </table>
+    </div>
+    <div class="empty" id="tbl-empty" hidden>No villages match these filters.</div>
+  </section>
+</div>
+
+<footer id="method"></footer>
+
+<script type="application/json" id="payload">__DATA__</script>
+<script>__LEAFLET_JS__</script>
+<script>
+"use strict";
+const D = JSON.parse(document.getElementById("payload").textContent);
+const M = D.meta, T = D.totals;
+const SEV = ["Severe","High","Moderate","Low","Minimal","No data"];
+const SEVVAR = {Severe:"--sev-severe",High:"--sev-high",Moderate:"--sev-moderate",
+                Low:"--sev-low",Minimal:"--sev-minimal","No data":"--muted"};
+/* Size carries severity alongside hue: composite encoding, so the ordering
+   survives colour-vision deficiency and greyscale printing. */
+const SEVR = {Severe:8.5,High:7,Moderate:5.5,Low:4,Minimal:3.2,"No data":3.2};
+const css = n => getComputedStyle(document.documentElement).getPropertyValue(n).trim();
+const fmt = (n,d=0) => n==null ? "–" : n.toLocaleString(undefined,{minimumFractionDigits:d,maximumFractionDigits:d});
+const esc = s => String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+
+/* ── state ─────────────────────────────────────────────────────────────── */
+const S = {
+  ts:new Set(Object.keys(D.townships)),
+  sev:new Set(SEV.filter(s=>T.by_severity[s]>0)),
+  q:"", vt:"", sort:"pct_near", dir:-1
+};
+const rows = () => D.villages.filter(v =>
+  S.ts.has(v.ts) && S.sev.has(v.sev) &&
+  (!S.vt || v.vt_pcode===S.vt) &&
+  (!S.q || (v.name+" "+v.vt+" "+v.ts+" "+(v.name_mmr||"")).toLowerCase().includes(S.q)));
+
+/* ── header + method ───────────────────────────────────────────────────── */
+const dfmt = s => new Date(s+"T00:00:00Z").toLocaleDateString(undefined,{day:"numeric",month:"short",year:"numeric",timeZone:"UTC"});
+document.getElementById("hdr-title").textContent =
+  "Flood impact on settlements — " + M.townships.join(" · ");
+document.getElementById("chip-dates").textContent = dfmt(M.pre_date)+" → "+dfmt(M.post_date);
+document.getElementById("chip-orbit").textContent = M.orbit.replace("DESCENDING","Descending").replace("ASCENDING","Ascending");
+document.getElementById("map-sub").textContent =
+  fmt(T.flood_km2,1)+" km² newly inundated · "+fmt(T.villages)+" settlements · click any marker";
+document.getElementById("method").innerHTML =
+  "Sentinel-1 VV change detection, "+esc(M.orbit)+", "+esc(M.collection)+", "+esc(M.scale_m)+" m native · "+
+  "flooded where post − pre &lt; "+esc(M.threshold_db)+" dB, excluding JRC permanent water and slopes ≥5° · "+
+  "exposure = flooded share of <em>assessed</em> land within "+esc(M.buf_near_m)+" m of each point · "+
+  esc(M.aoi_note)+" · generated "+esc(M.generated)+"<br>"+
+  "Data: Copernicus Sentinel-1 (ESA, via Google Earth Engine) · JRC Global Surface Water v1.4 · WWF HydroSHEDS · MIMU settlements and boundaries.";
+
+/* ── hero + KPIs ───────────────────────────────────────────────────────── */
+document.getElementById("hero-v").textContent = fmt(T.flood_km2,1);
+document.getElementById("hero-sub").textContent =
+  fmt(T.flood_pct,1)+"% of assessed land · AOI "+fmt(T.aoi_km2,0)+" km²";
+document.getElementById("hero-meter").style.width = Math.min(100,T.flood_pct)+"%";
+document.getElementById("kpi-vil").textContent = fmt(T.villages);
+document.getElementById("kpi-aff").textContent = fmt(T.affected);
+document.getElementById("kpi-aff-n").textContent = fmt(100*T.affected/T.villages,0)+"% of villages";
+document.getElementById("kpi-cov").textContent = fmt(T.assessed_pct,1)+"%";
+const worst = Object.entries(D.townships).sort((a,b)=>b[1].flood_pct-a[1].flood_pct)[0];
+document.getElementById("kpi-ts").textContent = worst[0];
+document.getElementById("kpi-ts-n").textContent = fmt(worst[1].flood_pct,1)+"% of its land flooded";
+
+/* ── filters ───────────────────────────────────────────────────────────── */
+function pill(label, count, dotVar, on, onclick){
+  const b=document.createElement("button");
+  b.className="pill"; b.type="button"; b.setAttribute("aria-pressed",String(on));
+  b.dataset.val=label;   // key lives here, not parsed back out of the label text
+  b.innerHTML=(dotVar?`<i class="dot" style="background:var(${dotVar})"></i>`:"")+
+              `<span>${esc(label)}</span><span class="ct">${fmt(count)}</span>`;
+  b.onclick=()=>{onclick(); render();};
+  return b;
+}
+function buildFilters(){
+  const ts=document.getElementById("f-ts"); ts.innerHTML="";
+  Object.keys(D.townships).sort().forEach(t=>{
+    const n=D.villages.filter(v=>v.ts===t).length;
+    ts.appendChild(pill(t,n,null,S.ts.has(t),()=>{ S.ts.has(t)?S.ts.delete(t):S.ts.add(t); if(!S.ts.size) S.ts.add(t); }));
+  });
+  const sv=document.getElementById("f-sev"); sv.innerHTML="";
+  SEV.forEach(s=>{
+    const n=T.by_severity[s]||0;
+    if(!n) return;                    // never offer a class nothing is in
+    sv.appendChild(pill(s,n,SEVVAR[s],S.sev.has(s),()=>{ S.sev.has(s)?S.sev.delete(s):S.sev.add(s); if(!S.sev.size) S.sev.add(s); }));
+  });
+  const vt=document.getElementById("f-vt");
+  const tracts=[...new Set(D.villages.map(v=>v.vt_pcode))]
+    .map(p=>({p, name:(D.by_tract[p]||{}).vt||p, ts:(D.by_tract[p]||{}).ts||""}))
+    .sort((a,b)=>a.name.localeCompare(b.name));
+  vt.innerHTML='<option value="">All tracts</option>'+
+    tracts.map(t=>`<option value="${esc(t.p)}">${esc(t.name)} — ${esc(t.ts)}</option>`).join("");
+  vt.onchange=()=>{S.vt=vt.value; render();};
+  document.getElementById("f-q").oninput=e=>{S.q=e.target.value.trim().toLowerCase(); render();};
+  document.getElementById("f-reset").onclick=()=>{
+    S.ts=new Set(Object.keys(D.townships));
+    S.sev=new Set(SEV.filter(s=>T.by_severity[s]>0));
+    S.q=""; S.vt="";
+    document.getElementById("f-q").value=""; vt.value="";
+    buildFilters(); render();
+  };
+}
+
+/* ── charts (hand-built SVG; no charting library) ──────────────────────── */
+function hbars(svgId, data, opts){
+  const svg=document.getElementById(svgId);
+  const W=svg.clientWidth||360, rowH=opts.rowH||30, padT=6, padB=20;
+  const labelW=opts.labelW||78, valW=opts.valW||52;
+  const H=padT+data.length*rowH+padB;
+  const x0=labelW, x1=Math.max(x0+30, W-valW);
+  const max=Math.max(opts.max||0, ...data.map(d=>d.v), 1e-9);
+  const ns="http://www.w3.org/2000/svg";
+  svg.setAttribute("viewBox",`0 0 ${W} ${H}`); svg.setAttribute("height",H);
+  svg.innerHTML="";
+  const add=(t,a)=>{const e=document.createElementNS(ns,t);for(const k in a)e.setAttribute(k,a[k]);svg.appendChild(e);return e;};
+  // recessive gridlines at 0 / 50 / 100% of max
+  [0,.5,1].forEach(f=>{
+    const x=x0+(x1-x0)*f;
+    add("line",{x1:x,x2:x,y1:padT,y2:H-padB,class:f===0?"base":"gl"});
+    const tk=add("text",{x:x,y:H-6,class:"tick","text-anchor":f===1?"end":f===0?"start":"middle"});
+    tk.textContent=opts.tick? opts.tick(max*f) : fmt(max*f,opts.dec||0);
+  });
+  data.forEach((d,i)=>{
+    const y=padT+i*rowH, bh=Math.min(15,rowH-13);
+    const w=Math.max(d.v>0?2.5:0,(x1-x0)*(d.v/max));
+    const lb=add("text",{x:x0-9,y:y+bh/2+4,class:"cat","text-anchor":"end"});
+    lb.textContent=d.k;
+    add("rect",{x:x0,y:y,width:Math.max(x1-x0,0),height:bh,rx:4,fill:"var(--grid)",opacity:.5});
+    if(d.v>0){
+      const r=add("rect",{x:x0,y:y,width:w,height:bh,rx:4,class:"bar",fill:d.color||"var(--bar)"});
+      const ttl=document.createElementNS(ns,"title");
+      ttl.textContent=`${d.k}: ${opts.tip?opts.tip(d):fmt(d.v,opts.dec||0)}`;
+      r.appendChild(ttl);
+    }
+    const v=add("text",{x:W-2,y:y+bh/2+4,class:"val","text-anchor":"end"});
+    v.textContent=opts.label? opts.label(d) : fmt(d.v,opts.dec||0);
+  });
+}
+
+function drawCharts(list){
+  const bySev=SEV.filter(s=>(T.by_severity[s]||0)>0)
+    .map(s=>({k:s, v:list.filter(v=>v.sev===s).length, color:`var(${SEVVAR[s]})`}));
+  hbars("ch-sev", bySev, {labelW:74, valW:44, dec:0,
+    tip:d=>`${fmt(d.v)} village${d.v===1?"":"s"}`});
+
+  const ts=Object.entries(D.townships)
+    .map(([k,t])=>({k, km2:t.flood_km2, pct:t.flood_pct}))
+    .sort((a,b)=>b.km2-a.km2);
+  const maxKm=Math.max(...ts.map(t=>t.km2));
+  hbars("ch-km2", ts.map(t=>({k:t.k, v:t.km2,
+      color:t.km2===maxKm?"var(--bar)":"var(--bar-dim)"})),
+    {labelW:80, valW:52, dec:1, label:d=>fmt(d.v,1), tip:d=>`${fmt(d.v,1)} km²`});
+  const maxPct=Math.max(...ts.map(t=>t.pct));
+  hbars("ch-pct", [...ts].sort((a,b)=>b.pct-a.pct).map(t=>({k:t.k, v:t.pct,
+      color:t.pct===maxPct?"var(--bar)":"var(--bar-dim)"})),
+    {labelW:80, valW:52, dec:1, label:d=>fmt(d.v,1)+"%", tick:v=>fmt(v,0)+"%",
+     tip:d=>`${fmt(d.v,1)}% of assessed land`});
+}
+
+/* ── map ───────────────────────────────────────────────────────────────── */
+let map, gFlood, gWater, gVil, gBnd, gAoi, base, canvas;
+const markerOf = new Map();
+
+/* Raster layers ship as several PNG chunks rather than one image: at native
+   10 m a layer can be hundreds of megapixels, and one <img> that size fails to
+   decode on mobile. Chunks tile the same extent with no seam. */
+const ChunkOverlay = L.LayerGroup.extend({
+  initialize(parts, opts){
+    this._parts=parts;
+    this._imgs=parts.map(p=>L.imageOverlay(p.uri,p.bounds,opts));
+    L.LayerGroup.prototype.initialize.call(this,this._imgs);
+  },
+  setOpacity(v){ this._imgs.forEach(i=>i.setOpacity(v)); return this; },
+  setTheme(dark){
+    this._imgs.forEach((im,i)=>{ const p=this._parts[i]; if(p.uri_dark) im.setUrl(dark?p.uri_dark:p.uri); });
+    return this;
+  }
+});
+const chunks=(spec,opts)=> new ChunkOverlay(spec.chunks||[spec],opts);
+
+function isDark(){
+  const t=document.documentElement.dataset.theme;
+  return t==="dark" || (t!=="light" && matchMedia("(prefers-color-scheme: dark)").matches);
+}
+function baseUrl(){
+  return isDark() ? "https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png"
+                  : "https://{s}.basemaps.cartocdn.com/light_all/{z}/{x}/{y}{r}.png";
+}
+function initMap(){
+  const b=M.bbox;
+  map=L.map("map",{preferCanvas:true, zoomControl:true}).fitBounds([[b.south,b.west],[b.north,b.east]]);
+  canvas=L.canvas({padding:.4});
+  base=L.tileLayer(baseUrl(),{maxZoom:19,attribution:"&copy; OpenStreetMap &copy; CARTO",opacity:.9}).addTo(map);
+  gWater=chunks(D.overlays.water,{opacity:.85,interactive:false}).addTo(map);
+  gFlood=chunks(D.overlays.flood,{opacity:.85,interactive:false}).addTo(map);
+  if(M.aoi){
+    gAoi=L.geoJSON(M.aoi,{style:{color:css("--text-2"),weight:1.5,dashArray:"5 4",fill:false,opacity:.8}}).addTo(map);
+  }
+  gBnd=L.geoJSON(D.boundaries,{style:{color:css("--text-1"),weight:1.4,opacity:.75,fill:false},
+    onEachFeature:(f,l)=>{
+      const t=D.townships[f.properties.TS]||{};
+      l.bindTooltip(`${f.properties.TS} — ${fmt(t.flood_km2,1)} km² flooded (${fmt(t.flood_pct,1)}%)`,{sticky:true});
+    }}).addTo(map);
+  gVil=L.layerGroup().addTo(map);
+  buildMarkers();
+  document.getElementById("l-flood").onchange=e=>e.target.checked?gFlood.addTo(map):gFlood.remove();
+  document.getElementById("l-water").onchange=e=>e.target.checked?gWater.addTo(map):gWater.remove();
+  document.getElementById("l-vil").onchange=e=>e.target.checked?gVil.addTo(map):gVil.remove();
+  document.getElementById("l-op").oninput=e=>gFlood.setOpacity(+e.target.value/100);
+  if(isDark()) gWater.setTheme(true);
+}
+function buildMarkers(){
+  markerOf.clear();
+  D.villages.forEach(v=>{
+    const m=L.circleMarker([v.lat,v.lon],{
+      renderer:canvas, radius:SEVR[v.sev], fillColor:css(SEVVAR[v.sev]), fillOpacity:.95,
+      color:isDark()?"#0d0d0d":"#ffffff", weight:1, bubblingMouseEvents:false
+    });
+    m.bindPopup(()=>popup(v),{maxWidth:280});
+    markerOf.set(v.id,m);
+  });
+}
+function popup(v){
+  const d=document.createElement("div"); d.className="pop";
+  d.innerHTML=`<b>${esc(v.name)}</b>${v.name_mmr?` <span style="color:var(--text-2)">${esc(v.name_mmr)}</span>`:""}
+    <div class="r"><span>Village tract</span><b>${esc(v.vt)}</b></div>
+    <div class="r"><span>Township</span><b>${esc(v.ts)}</b></div>
+    <div class="r"><span>Flooded ≤500 m</span><b>${v.pct_near==null?"no data":fmt(v.pct_near,1)+"%"}</b></div>
+    <div class="r"><span>Flooded ≤1500 m</span><b>${v.pct_wide==null?"no data":fmt(v.pct_wide,1)+"%"}</b></div>
+    <div class="r"><span>Elevation</span><b>${v.elev==null?"–":fmt(v.elev,1)+" m"}</b></div>
+    <div class="sev"><i class="dot" style="width:9px;height:9px;border-radius:50%;background:var(${SEVVAR[v.sev]})"></i>${esc(v.sev)} exposure</div>`;
+  return d;
+}
+function syncMarkers(list){
+  const keep=new Set(list.map(v=>v.id));
+  gVil.clearLayers();
+  // draw least-severe first so the worst markers end up on top
+  [...SEV].reverse().forEach(s=>{
+    list.filter(v=>v.sev===s).forEach(v=>{ if(keep.has(v.id)) gVil.addLayer(markerOf.get(v.id)); });
+  });
+}
+function buildLegend(){
+  const el=document.getElementById("legend");
+  const items=[
+    `<span class="item"><i class="sw" style="background:var(--flood)"></i>Newly inundated</span>`,
+    `<span class="item"><i class="sw" style="background:var(--water)"></i>Pre-existing water (JRC)</span>`,
+    `<span class="item"><i class="sw" style="background:transparent;border:1.5px dashed var(--text-2)"></i>AOI</span>`,
+    `<span style="color:var(--muted)">Village exposure:</span>`
+  ].concat(SEV.filter(s=>(T.by_severity[s]||0)>0).map(s=>
+    `<span class="item"><i class="sw dot" style="background:var(${SEVVAR[s]});width:${SEVR[s]*1.5}px;height:${SEVR[s]*1.5}px"></i>${s}</span>`));
+  el.innerHTML=items.join("");
+}
+
+/* ── table ─────────────────────────────────────────────────────────────── */
+function drawTable(list){
+  const tb=document.getElementById("tbody");
+  const s=S.sort, dir=S.dir;
+  const sorted=[...list].sort((a,b)=>{
+    let x=a[s], y=b[s];
+    if(x==null&&y==null) return 0;
+    if(x==null) return 1;            // nulls last, both directions
+    if(y==null) return -1;
+    if(s==="sev"){ x=SEV.indexOf(a.sev); y=SEV.indexOf(b.sev); }
+    return (typeof x==="number"? x-y : String(x).localeCompare(String(y)))*dir;
+  });
+  tb.innerHTML=sorted.slice(0,600).map(v=>`<tr data-id="${v.id}">
+    <td>${esc(v.name)}</td><td>${esc(v.vt)}</td><td>${esc(v.ts)}</td>
+    <td class="num">${v.pct_near==null?"–":fmt(v.pct_near,1)+"%"}</td>
+    <td class="num">${v.pct_wide==null?"–":fmt(v.pct_wide,1)+"%"}</td>
+    <td class="num">${v.elev==null?"–":fmt(v.elev,1)}</td>
+    <td><span class="sevtag"><i class="dot" style="background:var(${SEVVAR[v.sev]})"></i>${esc(v.sev)}</span></td>
+  </tr>`).join("");
+  document.getElementById("tbl-empty").hidden = list.length>0;
+  tb.querySelectorAll("tr").forEach(tr=>tr.onclick=()=>{
+    const v=D.villages.find(x=>x.id===+tr.dataset.id);
+    map.setView([v.lat,v.lon],13); markerOf.get(v.id).openPopup();
+  });
+  document.querySelectorAll("#tbl th").forEach(th=>{
+    const k=th.dataset.k;
+    th.setAttribute("aria-sort", k===s ? (dir===1?"ascending":"descending") : "none");
+    th.onclick=()=>{ if(S.sort===k) S.dir*=-1; else {S.sort=k; S.dir=(k==="name"||k==="vt"||k==="ts")?1:-1;} render(); };
+  });
+}
+document.getElementById("csv").onclick=()=>{
+  const list=rows();
+  const head=["village","village_mmr","village_tract","township","district","pcode","lon","lat",
+              "flooded_pct_500m","flooded_pct_1500m","elevation_m","exposure"];
+  const body=list.map(v=>[v.name,v.name_mmr,v.vt,v.ts,v.dt,v.pcode,v.lon,v.lat,
+              v.pct_near,v.pct_wide,v.elev,v.sev]
+    .map(x=>`"${String(x??"").replace(/"/g,'""')}"`).join(","));
+  const url=URL.createObjectURL(new Blob(["﻿"+[head.join(","),...body].join("\n")],
+            {type:"text/csv;charset=utf-8"}));
+  const a=document.createElement("a");
+  a.href=url; a.download=`flood_impact_villages_${M.post_date}.csv`; a.click();
+  URL.revokeObjectURL(url);
+};
+
+/* ── render ────────────────────────────────────────────────────────────── */
+function render(){
+  const list=rows();
+  document.getElementById("f-count").textContent=`${fmt(list.length)} of ${fmt(D.villages.length)} villages shown`;
+  document.querySelectorAll("#f-ts .pill").forEach(p=>p.setAttribute("aria-pressed",String(S.ts.has(p.dataset.val))));
+  document.querySelectorAll("#f-sev .pill").forEach(p=>p.setAttribute("aria-pressed",String(S.sev.has(p.dataset.val))));
+  drawCharts(list); drawTable(list); syncMarkers(list);
+}
+
+/* ── theme ─────────────────────────────────────────────────────────────── */
+document.getElementById("theme").onclick=()=>{
+  const goDark=!isDark();
+  document.documentElement.dataset.theme = goDark?"dark":"light";
+  base.setUrl(baseUrl());
+  gWater.setTheme(goDark);
+  if(gBnd) gBnd.setStyle({color:css("--text-1")});
+  if(gAoi) gAoi.setStyle({color:css("--text-2")});
+  buildMarkers(); render();
+};
+matchMedia("(prefers-color-scheme: dark)").addEventListener("change",()=>{
+  if(document.documentElement.dataset.theme==="auto"){ base.setUrl(baseUrl()); gWater.setTheme(isDark()); buildMarkers(); render(); }
+});
+addEventListener("resize",()=>drawCharts(rows()));
+
+buildFilters(); buildLegend(); initMap(); render();
+</script>
+</body>
+</html>

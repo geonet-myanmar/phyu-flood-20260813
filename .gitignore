@@ -1,0 +1,22 @@
+# GEE download scratch space (regenerated on every run)
+_gee_tmp/
+
+# NOTE: do NOT ignore assets/ -- the inundation map loads its native-resolution
+# SAR backdrops from there by relative path. Ignoring it publishes a page whose
+# heavy layers 404.
+
+# Vendored JS/CSS fetched by build_dashboard.py and inlined into index.html
+_vendor/
+
+# Local diagnostics and run logs
+_diag*.py
+*.log
+
+# Claude Code local settings
+.claude/
+
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
